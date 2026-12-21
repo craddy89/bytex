@@ -1,199 +1,116 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/BYTEX-TRADE/bytex/main/docs/assets/banner.jpg" alt="BYTEX: technology in motion, advantage in result" width="100%">
-</p>
+# Ichimoku Cloud Breakout with Aroon Filter
 
-<p align="center">
-  <a href="https://github.com/BYTEX-TRADE/bytex/actions/workflows/ci.yml"><img src="https://github.com/BYTEX-TRADE/bytex/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://github.com/BYTEX-TRADE/bytex/releases"><img src="https://img.shields.io/github/v/release/BYTEX-TRADE/bytex?include_prereleases&label=release" alt="Latest release"></a>
-  <a href="https://github.com/BYTEX-TRADE/bytex/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10">
-</p>
+A long-only spot trend-following strategy in BYTEX strategy document format v2 for `BINANCE` `BTCUSDT` 4h candles. It combines textbook Ichimoku Kumo breakouts (`9 / 26 / 52`) with an Aroon oscillator regime filter (`25`), post-loss cooldown, and an ATR-based initial stop and trailing exit (`14`).
 
-# BYTEX
+## Trading idea
 
-**An event-driven trading engine for .NET. Run one strategy in a backtest, a sandbox or a live trading node.**
+Standard cloud breakouts frequently whip in ranging or choppy downturns. This strategy requires three independent conditions to align before entering on bar close:
 
-Write a strategy in C# or describe it as a graph of typed nodes. Replay it
-against historical data, try it with live prices and simulated fills, or
-connect it to an exchange account.
+1. **Structural breakout:** `close` crosses above the Ichimoku cloud top (`cloudTop`).
+2. **Short-term momentum alignment:** Tenkan-sen (`conversion`, 9) is above Kijun-sen (`base`, 26).
+3. **Directional regime filter:** Aroon oscillator (`up - down`, period 25) is strictly greater than `20`.
 
-**Engine 1.0.1** implements the V2 SDK and strategy document format.
-See the [migration guide](https://github.com/BYTEX-TRADE/bytex/blob/main/docs/migration-v2.md) for existing projects and
-the [compatibility policy](https://github.com/BYTEX-TRADE/bytex/blob/main/docs/versioning.md) for the public API.
-Venue adapters remain beta. Check each venue and account mode independently
-before using an account with funds.
+After a losing trade, `risk.cooldown` blocks new entries for `6` bars (24 hours on 4h). All exits are managed by `risk.exit`:
 
-The [changelog](https://github.com/BYTEX-TRADE/bytex/blob/main/CHANGELOG.md) covers the execution model, reporting and
-archive changes that affect comparisons with earlier backtests.
+- **Initial stop:** `2.5 × ATR(14)` below the entry fill price.
+- **Target:** none (`unit: none`) so sustained trends can run.
+- **Trailing stop:** enabled after `1.0 × R` in profit, trailing `3.0 × ATR(14)` behind the bar close (never loosens).
+- **Position sizing:** `50%` of available USDT balance per trade, `onlyWhenFlat: true`.
+- **Phases:** `entry` transitions to `manage` on `buy:filled` and back to `entry` on `protect:closed`.
 
-## Community
+No parameters were tuned or optimized on this dataset; all indicator periods are standard textbook defaults.
 
-Thank you to the DoraHacks community for testing BYTEX Engine and sharing reports, examples and proposed fixes. [Meet the reporters and PR submitters behind the 1.0.1 review](https://github.com/BYTEX-TRADE/bytex/blob/main/ACKNOWLEDGMENTS.md).
+## Market data
 
-## Why BYTEX
+- **Engine commit:** `9a6856b11a0cf7aad80eb03e0866953200437563`
+- **Primary dataset:** Binance public Spot klines, `BTCUSDT`, `4h`, `2025-01-01T00:00:00Z` to `2026-11-30T20:00:00Z` (`4,194` candles)
+- **Primary CSV SHA-256:** `8b6dc14c8a24b10eb6a12d48b9af9c00bbaea3a2e2c9b0c6191f3a7c178468ff`
+- **Cross-asset check (zero parameter changes):** Binance public Spot klines, `ETHUSDT`, `4h`, same window (`4,194` candles)
+- **ETHUSDT CSV SHA-256:** `a3adfa6f3bc07dcf42b72fecc5e76fd27cbe3d1b08f4c97ed150520df18132e8`
 
-- **Shared strategy code.** Backtests, sandbox nodes and live nodes use the
-  same strategy interfaces. Actual fills depend on venue conditions.
-- **Deterministic replay.** A single-threaded runtime processes events in a
-  defined order. Pin the engine version, inputs, configuration and random
-  seeds to reproduce a backtest.
-- **No floating-point money.** Prices, quantities, and balances are fixed-point
-  `decimal` values with explicit precision.
-- **Multi-venue, multi-strategy.** Run several strategies across several venues
-  in one process, with a shared portfolio and risk layer.
-- **Pluggable integrations.** Exchanges and data providers are adapters built
-  on one SDK. Add a venue without touching the engine.
-- **Plain .NET.** Write, debug and test C# strategies with your usual tools.
-
-## Capabilities
-
-| Area | What is included |
-|---|---|
-| Strategy SDK | `RuntimeModule` and `Strategy` base classes, lifecycle and event handlers, typed configuration, order factories, cache, portfolio, timers and indicators |
-| Orders | Market, limit, stop, trailing, if-touched and market-to-limit orders. GTC, IOC, FOK, GTD and DAY durations. Post-only, reduce-only and iceberg orders, brackets, OCO, OTO and OUO contingencies, emulated triggers and TWAP execution. |
-| Backtesting | Bar, quote, trade and order book replay, liquidity limits, slippage and fee models, perpetual funding, margin and liquidation, performance reports, batch runs and parameter sweeps |
-| Trading nodes | Live or simulated execution, startup and periodic reconciliation, Redis or PostgreSQL state storage and a local control channel for monitoring, cancellation, flattening and risk limits |
-| Risk | Precision, size, notional, rate, cash and margin checks. Exposure and position limits, working order caps, a trading halt and a loss limit that includes unrealized losses. |
-| Strategy documents | A typed graph of market data, indicators, conditions, actions, risk rules and events. Validate a document, set position sizing limits and run the same graph in a backtest or trading node. |
-| Venues | Binance (spot, USDⓈ-M and COIN-M futures), Bitget (spot and perpetuals), Bybit (spot, linear and inverse contracts, options), Gate (spot, perpetuals and delivery futures), Hyperliquid (perpetuals), Kraken and KuCoin (spot and futures), OKX (spot, swaps and dated futures) |
-| Data | Parquet market archives, CSV import, S3-compatible storage, Databento and Tardis historical data |
-| Tooling | `bytex` CLI, Docker image, notebooks and a plugin SDK |
-
-## Compatibility and venue checks
-
-Engine 1.0.1 establishes the public API baseline for 1.x. The
-[roadmap](https://github.com/BYTEX-TRADE/bytex/blob/main/docs/roadmap.md) covers earlier milestones and the
-[API snapshots](https://github.com/BYTEX-TRADE/bytex/tree/main/api/) list the types and members covered by the compatibility
-policy. Simulator corrections can change backtest results. See the
-[reference backtests](https://github.com/BYTEX-TRADE/bytex/blob/main/examples/reference/README.md) for worked comparisons.
-
-The [venue checks](https://github.com/BYTEX-TRADE/bytex/blob/main/docs/integrations/README.md) compare recorded responses
-with public listings and candle data. They use no account credentials and
-place no orders. Authenticated trading requires separate verification for
-each venue and account mode.
-
-## Quick start
-
-With the .NET 10 SDK installed, run the EMA crossover example from source.
-The example generates its own market data and requires no venue account.
+### Fetch data
 
 ```bash
-git clone https://github.com/BYTEX-TRADE/bytex.git
-cd bytex
-dotnet build
-dotnet run --project examples/Bytex.Examples -- backtest-ema-cross
+python3 - <<'EOF'
+import csv, json, time, urllib.request
+from datetime import datetime, timezone
+
+def fetch(symbol, out_path):
+    start_ms = int(datetime(2025, 1, 1, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    end_ms = int(datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    rows, cur = [], start_ms
+    while cur < end_ms:
+        url = f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval=4h&startTime={cur}&endTime={end_ms - 1}&limit=1000"
+        data = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=20).read().decode("utf-8"))
+        if not data:
+            break
+        for k in data:
+            ts_iso = datetime.fromtimestamp(int(k[0]) / 1000.0, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            rows.append([ts_iso, k[1], k[2], k[3], k[4], k[5]])
+        cur = int(data[-1][0]) + 4 * 3600 * 1000
+        time.sleep(0.15)
+    with open(out_path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["timestamp", "open", "high", "low", "close", "volume"])
+        w.writerows(rows)
+
+fetch("BTCUSDT", "./btcusdt_4h_2025_2026.csv")
+fetch("ETHUSDT", "./ethusdt_4h_2025_2026.csv")
+EOF
 ```
 
-For NuGet and GitHub release packages, see the
-[installation guide](https://github.com/BYTEX-TRADE/bytex/blob/main/docs/getting-started/installation.md).
-The simplified strategy below shows how the
-[full example](https://github.com/BYTEX-TRADE/bytex/blob/main/examples/Bytex.Examples/Strategies/EmaCross.cs) uses two
-moving averages to open and close a position.
+### Build catalog, validate, and reproduce
 
-```csharp
-public sealed record EmaCrossConfig : StrategyConfig
-{
-    public required MarketKey MarketKey { get; init; }
-    public required CandleSeries CandleSeries { get; init; }
-    public int FastPeriod { get; init; } = 10;
-    public int SlowPeriod { get; init; } = 20;
-    public decimal TradeSize { get; init; } = 1m;
-}
-
-public sealed class EmaCross : Strategy<EmaCrossConfig>
-{
-    private readonly ExponentialMovingAverage _fast;
-    private readonly ExponentialMovingAverage _slow;
-
-    public EmaCross(EmaCrossConfig config) : base(config)
-    {
-        _fast = new ExponentialMovingAverage(config.FastPeriod);
-        _slow = new ExponentialMovingAverage(config.SlowPeriod);
-    }
-
-    protected override void OnStart()
-    {
-        RegisterIndicatorForBars(Config.CandleSeries, _fast);
-        RegisterIndicatorForBars(Config.CandleSeries, _slow);
-        SubscribeBars(Config.CandleSeries);
-    }
-
-    protected override void OnBar(Bar bar)
-    {
-        if (!_fast.IsInitialized || !_slow.IsInitialized)
-        {
-            return;
-        }
-
-        var instrument = Cache.Instrument(Config.MarketKey)!;
-        var quantity = instrument.MakeQuantity(Config.TradeSize);
-
-        if (_fast.Value > _slow.Value && Portfolio.IsFlat(Config.MarketKey))
-        {
-            SubmitOrder(OrderFactory.Market(Config.MarketKey, OrderSide.Buy, quantity));
-        }
-        else if (_fast.Value < _slow.Value && Portfolio.IsNetLong(Config.MarketKey))
-        {
-            CloseAllPositions(Config.MarketKey);
-        }
-    }
-}
-```
-
-The same class runs in a `BacktestEngine`, in a sandbox, or in a live
-`TradingNode`. Full walkthroughs are in [docs/getting-started](https://github.com/BYTEX-TRADE/bytex/tree/main/docs/getting-started/).
-
-## Command line
-
-The `Bytex.Cli` .NET tool runs backtests and trading nodes from JSON.
-From the repository root, try the built-in strategy documents without
-downloading market data or loading a plugin.
+From the repository root:
 
 ```bash
-dotnet run --project src/Bytex.Cli -- documents examples --out ./documents
-dotnet run --project src/Bytex.Cli -- documents validate --document ./documents/ema-cross.json
+dotnet run --project src/Bytex.Cli -- catalog fetch-instruments \
+  --path ./catalog --venue BINANCE --instrument-type Spot --quote USDT
+
+dotnet run --project src/Bytex.Cli -- catalog import-csv \
+  --path ./catalog --file ./btcusdt_4h_2025_2026.csv --kind bars \
+  --instrument bx-market:v2/BINANCE/BTCUSDT \
+  --candle-series bx-candle:v2/BINANCE/BTCUSDT/hour/4/last/provider \
+  --timestamp-format iso
+
+dotnet run --project src/Bytex.Cli -- documents validate \
+  --document examples/community/craddy89-ichimoku-aroon-cloud/strategy.json \
+  --catalog ./catalog
+
+dotnet run --project src/Bytex.Cli -- backtest \
+  --config examples/community/craddy89-ichimoku-aroon-cloud/backtest.json \
+  --output ./reports
 ```
 
-The [CLI guide](https://github.com/BYTEX-TRADE/bytex/blob/main/docs/getting-started/cli.md) covers importing candles,
-loading plugins and running a node. Match the market and candle series in
-your catalog to the selected configuration. For example, both
-`backtest-ema-cross.json` and `backtest-document.json` use one-minute
-BTCUSDT bars on `SIM`. The `sandbox-binance-ema-cross.json` example uses
-Binance market data and simulated execution.
+## Results
 
-## Repository layout
+Both assets experienced severe drawdowns across Jan 2025 to Nov 2026. The strategy stayed positive net of Binance spot commissions on both without changing a single parameter.
 
-```
-src/Bytex.Core                  domain model, messaging, clock, cache, portfolio, engines, Strategy SDK, adapter SDK, plugins
-src/Bytex.Indicators            technical indicators
-src/Bytex.Documents             strategy documents, validation and execution
-src/Bytex.Data                  Parquet data catalog, CSV loaders
-src/Bytex.Backtest              simulated venues, backtest engine and node, reports
-src/Bytex.Live                  trading node, event loop, network infrastructure, sandbox execution
-src/Bytex.Adapters.*            Binance, Bitget, Bybit, Databento, Gate, Hyperliquid, Kraken, KuCoin, OKX, Tardis
-src/Bytex.Persistence.Postgres  PostgreSQL state persistence
-src/Bytex.Persistence.Redis     Redis state persistence
-src/Bytex.Persistence.S3        the data catalog on S3-compatible object storage
-src/Bytex.Cli                   the bytex command-line tool
-examples/                       example strategies, configurations and the notebook
-tests/                          unit and integration tests, eight projects
-docs/                           getting started, concepts, integrations, design notes, requirements, roadmap
-```
+| Market (4h, Jan 2025 - Nov 2026) | Buy & Hold | Ending USDT (from 100,000) | Net Return | Commissions (USDT) | Max Drawdown | Orders / Closed Positions | Win Rate | Sharpe | Profit Factor |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **BTCUSDT** (`result.json`) | `-36.47%` | `100,797.75474124` | `+0.80%` | `3,649.73856616` | `15,038.30082760` (`13.95%`) | `74 / 37` | `43.2%` (16W / 21L) | `0.08` | `1.02` |
+| **ETHUSDT** (unseen, identical params) | `-50.36%` | `109,069.17582176` | `+9.07%` | `4,054.87874624` | `22,053.64351946` (`22.05%`) | `80 / 40` | `30.0%` (12W / 28L) | `0.28` | `1.15` |
 
-## Contributing
+Key BTCUSDT trade statistics from `result.json`:
 
-Contributions are welcome. Please read [CONTRIBUTING.md](https://github.com/BYTEX-TRADE/bytex/blob/main/CONTRIBUTING.md)
-first. Security issues should be reported as described in
-[SECURITY.md](https://github.com/BYTEX-TRADE/bytex/blob/main/SECURITY.md).
+- Average winner: `+2,116.95 USDT` vs. average loser: `-1,574.93 USDT`
+- Largest winner: `+8,866.93 USDT` vs. largest loser: `-2,992.14 USDT`
+- Average holding duration: `4d 23h 40m` (`430,832.4s`)
+- Faulted strategies: `0`
 
-## License
+## Parameters
 
-BYTEX is licensed under the [Apache License, Version 2.0](https://github.com/BYTEX-TRADE/bytex/blob/main/LICENSE).
-Third-party components are listed in [THIRD-PARTY-NOTICES.md](https://github.com/BYTEX-TRADE/bytex/blob/main/THIRD-PARTY-NOTICES.md).
+| Parameter | Default | Description |
+| --- | ---: | --- |
+| `conversion` | `9` | Ichimoku Tenkan-sen period |
+| `base` | `26` | Ichimoku Kijun-sen period |
+| `spanB` | `52` | Ichimoku Senkou Span B period |
+| `aroonPeriod` | `25` | Aroon oscillator lookback period |
+| `atrPeriod` | `14` | ATR period for stop and trailing distance |
+| `stopAtr` | `2.5` | Initial stop distance in ATR multiples |
+| `trailAtr` | `3.0` | Trailing stop distance in ATR multiples (activates at `1.0R`) |
+| `sizePct` | `50` | Percentage of available USDT balance per entry |
 
-## Disclaimer
+## Determinism check
 
-BYTEX is software for building trading systems. It is not investment advice,
-and it does not guarantee any trading outcome. Trading financial instruments
-involves risk of loss. You are solely responsible for any strategy you run and
-any account you connect.
+Running the backtest twice produced identical `totalOrders` (`74`), `totalPositions` (`37`), `endingBalance` (`100797.75474124`), `realizedPnl` (`797.75474124`), `totalCommissions` (`3649.73856616`), and `maxDrawdown` (`15038.30082760`).
